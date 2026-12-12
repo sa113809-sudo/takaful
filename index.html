@@ -347,4 +347,363 @@
     import { getFirestore, doc, getDoc, setDoc, updateDoc, collection, addDoc, onSnapshot, query, where, orderBy } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
     const firebaseConfig = {
-      apiKey: "AIza
+      apiKey: "AIzaSyB1rg8yVFiwJ7QGSZZHq87u0cDRQK2k7Ebw",
+      authDomain: "takaful-fund.firebaseapp.com",
+      projectId: "takaful-fund",
+      storageBucket: "takaful-fund.firebasestorage.app",
+      messagingSenderId: "507756586027",
+      appId: "1:507756586027:web:4ff4cbf91826050142b66e"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const auth = getAuth(app);
+    const db = getFirestore(app);
+
+    const secondaryApp = initializeApp(firebaseConfig, "Secondary");
+    const secondaryAuth = getAuth(secondaryApp);
+
+    let allMembers = [];
+    let allTransactions = [];
+
+    window.formatIQD = (num) => Number(num || 0).toLocaleString('ar-IQ') + ' د.ع';
+    window.getTypeLabel = (type) => ({
+      'monthly': 'اشتراك شهري',
+      'init_installment': 'قسط من الدفعة التأسيسية',
+      'loan_repayment': 'تسديد قسط قرض (10%)',
+      'loan_disbursement': 'صرف قرض جديد'
+    }[type] || type);
+
+    onAuthStateChanged(auth, async (user) => {
+      document.getElementById('loading-screen').classList.add('hidden');
+      if (!user) {
+        document.getElementById('login-screen').classList.remove('hidden');
+        document.getElementById('admin-dashboard').classList.add('hidden');
+        document.getElementById('member-dashboard').classList.add('hidden');
+        document.getElementById('user-nav').classList.add('hidden');
+        return;
+      }
+
+      const userSnap = await getDoc(doc(db, "users", user.uid));
+      if (!userSnap.exists()) {
+        alert("لا يوجد ملف تعريف لهذا الحساب في قاعدة البيانات.");
+        await signOut(auth);
+        return;
+      }
+
+      const userData = userSnap.data();
+      document.getElementById('login-screen').classList.add('hidden');
+      document.getElementById('user-nav').classList.remove('hidden');
+
+      if (userData.role === 'admin') {
+        document.getElementById('current-user-badge').textContent = 'أمين الصندوق (المدير)';
+        document.getElementById('admin-dashboard').classList.remove('hidden');
+        initAdminListeners();
+      } else {
+        document.getElementById('current-user-badge').textContent = userData.name;
+        document.getElementById('member-dashboard').classList.remove('hidden');
+        initMemberListeners(user.uid);
+      }
+    });
+
+    window.handleLogin = async (e) => {
+      e.preventDefault();
+      const email = document.getElementById('login-email').value.trim();
+      const pass = document.getElementById('login-password').value;
+      const errEl = document.getElementById('login-error');
+      errEl.classList.add('hidden');
+      try {
+        await signInWithEmailAndPassword(auth, email, pass);
+      } catch (err) {
+        errEl.textContent = "خطأ في البريد الإلكتروني أو كلمة المرور.";
+        errEl.classList.remove('hidden');
+      }
+    };
+
+    window.logoutUser = () => signOut(auth);
+
+    function initAdminListeners() {
+      onSnapshot(query(collection(db, "users"), where("role", "==", "member")), (snap) => {
+        allMembers = snap.docs.map(d => ({ uid: d.id, ...d.data() }));
+        renderAdminMembers();
+      });
+
+      onSnapshot(query(collection(db, "transactions"), orderBy("createdAt", "desc")), (snap) => {
+        allTransactions = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+        renderAdminTransactions();
+      });
+    }
+
+    function renderAdminMembers() {
+      let totalPaid = 0, totalUnpaidInit = 0, activeLoansRem = 0;
+      allMembers.forEach(m => {
+        totalPaid += (m.initPaid || 0) + (m.monthlyPaid || 0);
+        totalUnpaidInit += (m.initTotal || 0) - (m.initPaid || 0);
+        if (m.loan && m.loan.active) activeLoansRem += (m.loan.principal - m.loan.paid);
+      });
+
+      document.getElementById('stat-liquidity').textContent = formatIQD(totalPaid - activeLoansRem);
+      document.getElementById('stat-total-paid').textContent = formatIQD(totalPaid);
+      document.getElementById('stat-active-loans').textContent = formatIQD(activeLoansRem);
+      document.getElementById('stat-unpaid-init').textContent = formatIQD(totalUnpaidInit);
+      document.getElementById('members-count-badge').textContent = allMembers.length + ' أعضاء';
+
+      document.getElementById('admin-members-table').innerHTML = allMembers.map(m => {
+        const initRem = (m.initTotal || 0) - (m.initPaid || 0);
+        const initBadge = initRem === 0
+          ? `<span class="text-emerald-700 font-bold">${formatIQD(m.initPaid)} (مكتمل)</span>`
+          : `<span class="text-amber-700 font-bold">${formatIQD(m.initPaid)}</span><span class="block text-[11px] text-gray-500">متبقي: ${formatIQD(initRem)}</span>`;
+        const loanRem = (m.loan && m.loan.active) ? formatIQD(m.loan.principal - m.loan.paid) : '<span class="text-gray-400">لا يوجد</span>';
+        return `
+          <tr>
+            <td class="p-3 font-bold">${m.name}</td>
+            <td class="p-3">${initBadge}</td>
+            <td class="p-3">${formatIQD(m.monthlyPaid)}</td>
+            <td class="p-3 font-extrabold text-emerald-800">${formatIQD((m.initPaid || 0) + (m.monthlyPaid || 0))}</td>
+            <td class="p-3 font-bold text-red-600">${loanRem}</td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    function renderAdminTransactions() {
+      document.getElementById('admin-transactions-table').innerHTML = allTransactions.map(tx => `
+        <tr>
+          <td class="p-3 font-mono text-xs font-bold">${tx.receiptNumber}</td>
+          <td class="p-3 text-xs text-gray-500">${tx.date}</td>
+          <td class="p-3 font-bold">${tx.memberName}</td>
+          <td class="p-3">${getTypeLabel(tx.type)}</td>
+          <td class="p-3 font-bold text-emerald-700">${formatIQD(tx.amount)}</td>
+          <td class="p-3"><button onclick="showReceipt('${tx.id}')" class="text-xs bg-emerald-100 text-emerald-900 font-bold px-2.5 py-1 rounded">عرض الوصل</button></td>
+        </tr>
+      `).join('');
+    }
+
+    function initMemberListeners(uid) {
+      onSnapshot(doc(db, "users", uid), (docSnap) => {
+        const m = docSnap.data();
+        if (!m) return;
+        document.getElementById('member-name-title').textContent = m.name;
+        document.getElementById('member-total-balance').textContent = formatIQD((m.initPaid || 0) + (m.monthlyPaid || 0));
+        document.getElementById('member-monthly-paid').textContent = formatIQD(m.monthlyPaid);
+        const loanRem = (m.loan && m.loan.active) ? (m.loan.principal - m.loan.paid) : 0;
+        document.getElementById('member-loan-remaining').textContent = formatIQD(loanRem);
+
+        const initRem = (m.initTotal || 0) - (m.initPaid || 0);
+        const pct = m.initTotal > 0 ? Math.min(100, Math.round((m.initPaid / m.initTotal) * 100)) : 100;
+        document.getElementById('member-init-progress').style.width = pct + '%';
+        document.getElementById('member-init-total').textContent = formatIQD(m.initTotal);
+        document.getElementById('member-init-paid').textContent = formatIQD(m.initPaid);
+        document.getElementById('member-init-rem').textContent = formatIQD(initRem);
+        document.getElementById('member-init-installment').textContent = initRem > 0 ? formatIQD(m.initInstallment) : 'مسددة بالكامل';
+
+        const badge = document.getElementById('member-init-status-badge');
+        badge.textContent = initRem === 0 ? 'مكتملة 100%' : `قيد التقسيط (${pct}%)`;
+        badge.className = initRem === 0
+          ? 'text-xs font-bold px-3 py-1 rounded-full bg-emerald-100 text-emerald-800'
+          : 'text-xs font-bold px-3 py-1 rounded-full bg-amber-100 text-amber-800';
+
+        const loanCard = document.getElementById('member-loan-card');
+        if (m.loan && m.loan.active && loanRem > 0) {
+          loanCard.classList.remove('hidden');
+          document.getElementById('m-loan-principal').textContent = formatIQD(m.loan.principal);
+          document.getElementById('m-loan-installment').textContent = formatIQD(m.loan.installment);
+          document.getElementById('m-loan-paid').textContent = formatIQD(m.loan.paid);
+          document.getElementById('m-loan-rem').textContent = formatIQD(loanRem);
+        } else {
+          loanCard.classList.add('hidden');
+        }
+      });
+
+      onSnapshot(query(collection(db, "transactions"), where("memberUid", "==", uid), orderBy("createdAt", "desc")), (snap) => {
+        allTransactions = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+        document.getElementById('member-transactions-table').innerHTML = allTransactions.map(tx => `
+          <tr>
+            <td class="p-3 font-mono text-xs font-bold">${tx.receiptNumber}</td>
+            <td class="p-3 text-xs text-gray-500">${tx.date}</td>
+            <td class="p-3">${getTypeLabel(tx.type)}</td>
+            <td class="p-3 font-bold text-emerald-700">${formatIQD(tx.amount)}</td>
+            <td class="p-3"><button onclick="showReceipt('${tx.id}')" class="text-xs bg-emerald-100 text-emerald-900 font-bold px-2.5 py-1 rounded">فتح الوصل</button></td>
+          </tr>
+        `).join('');
+      });
+    }
+
+    window.openModal = (id) => {
+      if (id === 'modal-transaction') {
+        document.getElementById('tx-member').innerHTML = allMembers.map(m => `<option value="${m.uid}">${m.name}</option>`).join('');
+        autoFillTxAmount();
+      }
+      if (id === 'modal-loan') {
+        document.getElementById('loan-member').innerHTML = allMembers.map(m => `<option value="${m.uid}">${m.name}</option>`).join('');
+      }
+      document.getElementById(id).classList.remove('hidden');
+      document.getElementById(id).classList.add('flex');
+    };
+
+    window.closeModal = (id) => {
+      document.getElementById(id).classList.add('hidden');
+      document.getElementById(id).classList.remove('flex');
+    };
+
+    window.autoFillTxAmount = () => {
+      const uid = document.getElementById('tx-member').value;
+      const type = document.getElementById('tx-type').value;
+      const m = allMembers.find(x => x.uid === uid);
+      if (!m) return;
+      if (type === 'monthly') document.getElementById('tx-amount').value = 50000;
+      if (type === 'init_installment') document.getElementById('tx-amount').value = Math.min(m.initInstallment || 100000, m.initTotal - m.initPaid);
+      if (type === 'loan_repayment') document.getElementById('tx-amount').value = (m.loan && m.loan.active) ? m.loan.installment : 0;
+    };
+
+    window.submitTransaction = async () => {
+      const uid = document.getElementById('tx-member').value;
+      const type = document.getElementById('tx-type').value;
+      const amount = Number(document.getElementById('tx-amount').value);
+      let note = document.getElementById('tx-note').value.trim();
+      const m = allMembers.find(x => x.uid === uid);
+      if (!m || amount <= 0) return alert('يرجى إدخال مبلغ صحيح');
+
+      const updates = {};
+      if (type === 'monthly') {
+        updates.monthlyPaid = (m.monthlyPaid || 0) + amount;
+        if (!note) note = 'اشتراك شهري';
+      } else if (type === 'init_installment') {
+        const rem = m.initTotal - m.initPaid;
+        if (amount > rem) return alert('المبلغ أكبر من المتبقي من التأسيسية');
+        updates.initPaid = m.initPaid + amount;
+        const newRem = m.initTotal - updates.initPaid;
+        if (!note) note = newRem === 0 ? 'اكتمال الدفعة التأسيسية' : `قسط تأسيسية - المتبقي: ${formatIQD(newRem)}`;
+      } else if (type === 'loan_repayment') {
+        if (!m.loan || !m.loan.active) return alert('لا يوجد قرض قائم لهذا العضو');
+        const rem = m.loan.principal - m.loan.paid;
+        if (amount > rem) return alert('المبلغ أكبر من المتبقي من القرض');
+        const newPaid = m.loan.paid + amount;
+        updates.loan = { ...m.loan, paid: newPaid, active: newPaid < m.loan.principal };
+        if (!note) note = `تسديد قسط قرض - المتبقي: ${formatIQD(m.loan.principal - newPaid)}`;
+      }
+
+      await updateDoc(doc(db, "users", uid), updates);
+      const recNum = 'REC-' + Math.floor(1000 + Math.random() * 9000);
+      const docRef = await addDoc(collection(db, "transactions"), {
+        receiptNumber: recNum,
+        date: new Date().toISOString().split('T')[0],
+        createdAt: Date.now(),
+        memberUid: uid,
+        memberName: m.name,
+        type,
+        amount,
+        note
+      });
+
+      closeModal('modal-transaction');
+      setTimeout(() => showReceipt(docRef.id), 400);
+    };
+
+    window.calcLoanPreview = () => {
+      const val = Number(document.getElementById('loan-amount').value || 0);
+      document.getElementById('loan-preview-installment').textContent = formatIQD(Math.round(val * 0.10));
+    };
+
+    window.submitLoan = async () => {
+      const uid = document.getElementById('loan-member').value;
+      const amount = Number(document.getElementById('loan-amount').value);
+      const m = allMembers.find(x => x.uid === uid);
+      if (!m || amount <= 0) return alert('يرجى إدخال قيمة صحيحة');
+      if (m.loan && m.loan.active) return alert('العضو لديه قرض قائم حالياً');
+
+      const installment = Math.round(amount * 0.10);
+      await updateDoc(doc(db, "users", uid), {
+        loan: { active: true, principal: amount, paid: 0, installment }
+      });
+
+      const recNum = 'REC-' + Math.floor(1000 + Math.random() * 9000);
+      const docRef = await addDoc(collection(db, "transactions"), {
+        receiptNumber: recNum,
+        date: new Date().toISOString().split('T')[0],
+        createdAt: Date.now(),
+        memberUid: uid,
+        memberName: m.name,
+        type: 'loan_disbursement',
+        amount,
+        note: `قسط شهري 10%: ${formatIQD(installment)}`
+      });
+
+      closeModal('modal-loan');
+      setTimeout(() => showReceipt(docRef.id), 400);
+    };
+
+    window.toggleInstallmentFields = () => {
+      const mode = document.getElementById('new-init-mode').value;
+      document.getElementById('installment-fields').classList.toggle('hidden', mode !== 'installments');
+      updateNewMemberPreview();
+    };
+
+    window.updateNewMemberPreview = () => {
+      const total = Number(document.getElementById('new-init-total').value || 0);
+      const upfront = Number(document.getElementById('new-init-upfront').value || 0);
+      const months = Math.max(1, Number(document.getElementById('new-init-months').value || 1));
+      document.getElementById('new-init-monthly-calc').textContent = formatIQD(Math.ceil(Math.max(0, total - upfront) / months));
+    };
+
+    window.submitNewMember = async () => {
+      const name = document.getElementById('new-member-name').value.trim();
+      const email = document.getElementById('new-member-email').value.trim();
+      const pass = document.getElementById('new-member-pass').value;
+      const total = Number(document.getElementById('new-init-total').value);
+      const mode = document.getElementById('new-init-mode').value;
+
+      if (!name || !email || pass.length < 6 || total <= 0) {
+        return alert('يرجى ملء جميع الحقول والتأكد أن كلمة المرور 6 أحرف على الأقل');
+      }
+
+      let paid = total, installment = 0;
+      if (mode === 'installments') {
+        paid = Number(document.getElementById('new-init-upfront').value || 0);
+        const months = Math.max(1, Number(document.getElementById('new-init-months').value || 1));
+        installment = Math.ceil((total - paid) / months);
+      }
+
+      const btn = document.getElementById('btn-save-member');
+      btn.disabled = true;
+      btn.textContent = 'جاري إنشاء الحساب...';
+
+      try {
+        const cred = await createUserWithEmailAndPassword(secondaryAuth, email, pass);
+        await signOut(secondaryAuth);
+
+        await setDoc(doc(db, "users", cred.user.uid), {
+          role: 'member',
+          name,
+          email,
+          initTotal: total,
+          initPaid: paid,
+          initInstallment: installment,
+          monthlyPaid: 0,
+          loan: { active: false, principal: 0, paid: 0, installment: 0 }
+        });
+
+        closeModal('modal-member');
+      } catch (err) {
+        alert('حدث خطأ أثناء إنشاء الحساب: ' + err.message);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'إنشاء الحساب وحفظ';
+      }
+    };
+
+    window.showReceipt = (txId) => {
+      const tx = allTransactions.find(t => t.id === txId);
+      if (!tx) return;
+      document.getElementById('rec-number').textContent = tx.receiptNumber;
+      document.getElementById('rec-date').textContent = tx.date;
+      document.getElementById('rec-member').textContent = tx.memberName;
+      document.getElementById('rec-type').textContent = getTypeLabel(tx.type);
+      document.getElementById('rec-amount').textContent = formatIQD(tx.amount);
+      document.getElementById('rec-note').textContent = tx.note || '-';
+      document.getElementById('modal-receipt').classList.remove('hidden');
+      document.getElementById('modal-receipt').classList.add('flex');
+    };
+  </script>
+</body>
+</html>
+
