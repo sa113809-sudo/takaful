@@ -369,14 +369,27 @@
     import { getAuth, signOut, onAuthStateChanged, RecaptchaVerifier, signInWithPhoneNumber } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
     import { getFirestore, doc, getDoc, setDoc, updateDoc, collection, addDoc, onSnapshot, query, where, getDocs } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
-    const firebaseConfig = {
-      apiKey: "AIzaSyBtrgbyVfWj7Q65ZZhqk7udcDRQK2k7EBw",
-      authDomain: "takaful-fund.firebaseapp.com",
-      projectId: "takaful-fund",
-      storageBucket: "takaful-fund.firebasestorage.app",
-      messagingSenderId: "507756588027",
-      appId: "1:507756588027:web:4ff4cb7f91026050142665"
-    };
+    // Import the functions you need from the SDKs you need
+import { initializeApp } from "firebase/app";
+import { getAnalytics } from "firebase/analytics";
+// TODO: Add SDKs for Firebase products that you want to use
+// https://firebase.google.com/docs/web/setup#available-libraries
+
+// Your web app's Firebase configuration
+// For Firebase JS SDK v7.20.0 and later, measurementId is optional
+const firebaseConfig = {
+  apiKey: "AIzaSyBifg9yYFIaJ7QSZZHqB7oOcORQK2k7Ebw",
+  authDomain: "takaful-fund.firebaseapp.com",
+  projectId: "takaful-fund",
+  storageBucket: "takaful-fund.firebasestorage.app",
+  messagingSenderId: "507756586027",
+  appId: "1:507756586027:web:4ff4cbf91826050142b66e",
+  measurementId: "G-DHL1WMYQR8"
+};
+
+// Initialize Firebase
+const app = initializeApp(firebaseConfig);
+const analytics = getAnalytics(app);
 
     const app = initializeApp(firebaseConfig);
     const auth = getAuth(app);
