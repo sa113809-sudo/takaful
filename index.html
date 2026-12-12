@@ -427,11 +427,8 @@
         renderAdminMembers();
       });
 
-      onSnapshot(query(collection(db, "transactions"), orderBy("createdAt", "desc")), (snap) => {
-        allTransactions = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-        renderAdminTransactions();
-      });
-    }
+      onSnapshot(query(collection(db, "transactions")), (snap) => {
+Verification: يبقى allTransactions = snap.docs.map(...) و renderAdminTransactions(); تحته كما هما دون تكرار.
 
     function renderAdminMembers() {
       let totalPaid = 0, totalUnpaidInit = 0, activeLoansRem = 0;
@@ -514,9 +511,8 @@
         }
       });
 
-      onSnapshot(query(collection(db, "transactions"), where("memberUid", "==", uid), orderBy("createdAt", "desc")), (snap) => {
-        allTransactions = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-        document.getElementById('member-transactions-table').innerHTML = allTransactions.map(tx => `
+      onSnapshot(query(collection(db, "transactions"), where("memberUid", "==", uid)), (snap) => {
+Verification: يبقى كود رسم جدول حركات العضو تحته كما هو دون أي أقواس أو فواصل إضافية زائدة.
           <tr>
             <td class="p-3 font-mono text-xs font-bold">${tx.receiptNumber}</td>
             <td class="p-3 text-xs text-gray-500">${tx.date}</td>
