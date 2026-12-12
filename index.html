@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>صندوق التكافل الاجتماعي</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    body { font-family: 'Cairo', sans-serif; background-color: #f3f4f6; }
+    @media print {
+      body * { visibility: hidden; }
+      #receipt-print-area, #receipt-print-area * { visibility: visible; }
+      #receipt-print-area { position: absolute; left: 0; top: 0; width: 100%; }
+      .no-print { display: none !important; }
+    }
+  </style>
+</head>
+<body class="text-gray-800">
+
+  <!-- الشريط العلوي -->
+  <header class="bg-emerald-800 text-white shadow-md sticky top-0 z-30">
+    <div class="max-w-5xl mx-auto px-4 py-3 flex justify-between items-center">
+      <div class="flex items-center gap-2">
+        <div class="bg-emerald-600 p-2 rounded-lg font-extrabold text-lg">ص ت</div>
+        <div>
+          <h1 class="font-bold text-base sm:text-lg leading-tight">صندوق التكافل الاجتماعي</h1>
+          <p class="text-xs text-emerald-200" id="header-subtitle">بوابة الأعضاء والإدارة</p>
+        </div>
+      </div>
+
+      <div id="user-nav" class="hidden flex items-center gap-2">
+        <span class="text-xs bg-emerald-900 px-3 py-1.5 rounded-full border border-emerald-600" id="current-user-badge"></span>
+        <button onclick="logoutUser()" class="bg-red-600 hover:bg-red-700 text-white font-bold text-xs px-3 py-1.5 rounded-lg transition">
+          تسجيل خروج
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-5xl mx-auto px-4 py-6">
+
+    <!-- شاشة التحميل -->
+    <div id="loading-screen" class="text-center py-20">
+      <div class="inline-block animate-spin rounded-full h-10 w-10 border-4 border-emerald-700 border-t-transparent"></div>
+      <p class="mt-3 text-sm text-gray-600 font-bold">جاري الاتصال بقاعدة بيانات الصندوق...</p>
+    </div>
+
+    <!-- شاشة تسجيل الدخول -->
+    <section id="login-screen" class="hidden bg-white rounded-2xl shadow-lg p-6 max-w-md mx-auto mt-8 border border-gray-100">
+      <h2 class="text-xl font-extrabold text-center text-emerald-900 mb-1">تسجيل الدخول للصندوق</h2>
+      <p class="text-xs text-gray-500 text-center mb-6">أدخل البريد الإلكتروني وكلمة المرور الخاصة بحسابك</p>
+      
+      <form onsubmit="handleLogin(event)" class="space-y-4">
+        <div>
+          <label class="block text-xs font-bold mb-1">البريد الإلكتروني / اسم المستخدم</label>
+          <input type="email" id="login-email" required class="w-full border rounded-lg p-2.5 text-sm text-left" dir="ltr" placeholder="name@takaful.local" />
+        </div>
+        <div>
+          <label class="block text-xs font-bold mb-1">كلمة المرور</label>
+          <input type="password" id="login-password" required class="w-full border rounded-lg p-2.5 text-sm text-left" dir="ltr" placeholder="••••••••" />
+        </div>
+        <p id="login-error" class="text-xs text-red-600 font-bold hidden"></p>
+        <button type="submit" class="w-full bg-emerald-700 hover:bg-emerald-800 text-white font-bold py-2.5 rounded-lg transition shadow">
+          دخول إلى الحساب
+        </button>
+      </form>
+    </section>
+
+    <!-- لوحة أمين الصندوق -->
+    <section id="admin-dashboard" class="hidden space-y-6">
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div class="bg-white p-4 rounded-xl shadow-sm border-r-4 border-emerald-600">
+          <p class="text-xs text-gray-500 font-semibold">السيولة المتوفرة حالياً</p>
+          <p class="text-xl font-extrabold text-emerald-700 mt-1" id="stat-liquidity">0 د.ع</p>
+        </div>
+        <div class="bg-white p-4 rounded-xl shadow-sm border-r-4 border-blue-600">
+          <p class="text-xs text-gray-500 font-semibold">إجمالي المدفوع للصندوق</p>
+          <p class="text-xl font-extrabold text-blue-700 mt-1" id="stat-total-paid">0 د.ع</p>
+        </div>
+        <div class="bg-white p-4 rounded-xl shadow-sm border-r-4 border-amber-500">
+          <p class="text-xs text-gray-500 font-semibold">القروض القائمة (المتبقي)</p>
+          <p class="text-xl font-extrabold text-amber-600 mt-1" id="stat-active-loans">0 د.ع</p>
+        </div>
+        <div class="bg-white p-4 rounded-xl shadow-sm border-r-4 border-purple-600">
+          <p class="text-xs text-gray-500 font-semibold">أقساط تأسيس متبقية</p>
+          <p class="text-xl font-extrabold text-purple-700 mt-1" id="stat-unpaid-init">0 د.ع</p>
+        </div>
+      </div>
+
+      <div class="bg-white p-4 rounded-xl shadow-sm flex flex-wrap gap-3">
+        <button onclick="openModal('modal-transaction')" class="bg-emerald-700 hover:bg-emerald-800 text-white font-bold px-4 py-2.5 rounded-lg text-sm transition">
+          + تدوين دفعة / قسط وإصدار وصل
+        </button>
+        <button onclick="openModal('modal-loan')" class="bg-amber-500 hover:bg-amber-600 text-gray-900 font-bold px-4 py-2.5 rounded-lg text-sm transition">
+          تحرير قرض جديد (10%)
+        </button>
+        <button onclick="openModal('modal-member')" class="bg-blue-700 hover:bg-blue-800 text-white font-bold px-4 py-2.5 rounded-lg text-sm transition">
+          + إضافة عضو جديد
+        </button>
+      </div>
+
+      <div class="bg-white rounded-xl shadow-sm overflow-hidden">
+        <div class="px-5 py-4 border-b border-gray-100 flex justify-between items-center">
+          <h3 class="font-bold text-gray-800">أرصدة والتزامات الأعضاء</h3>
+          <span class="text-xs text-gray-500" id="members-count-badge">0 أعضاء</span>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm text-right">
+            <thead class="bg-gray-50 text-gray-600 font-bold">
+              <tr>
+                <th class="p-3">العضو</th>
+                <th class="p-3">الدفعة التأسيسية</th>
+                <th class="p-3">الاشتراكات الشهرية</th>
+                <th class="p-3">الرصيد المدفوع الفعلي</th>
+                <th class="p-3">القرض المتبقي</th>
+              </tr>
+            </thead>
+            <tbody id="admin-members-table" class="divide-y divide-gray-100"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-xl shadow-sm overflow-hidden">
+        <div class="px-5 py-4 border-b border-gray-100">
+          <h3 class="font-bold text-gray-800">آخر الحركات المالية والوصلات الصادرة</h3>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm text-right">
+            <thead class="bg-gray-50 text-gray-600 font-bold">
+              <tr>
+                <th class="p-3">رقم الوصل</th>
+                <th class="p-3">التاريخ</th>
+                <th class="p-3">العضو</th>
+                <th class="p-3">نوع الحركة</th>
+                <th class="p-3">المبلغ</th>
+                <th class="p-3">الوصل</th>
+              </tr>
+            </thead>
+            <tbody id="admin-transactions-table" class="divide-y divide-gray-100"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- لوحة العضو -->
+    <section id="member-dashboard" class="hidden space-y-6">
+      <div class="bg-gradient-to-l from-emerald-800 to-emerald-700 text-white rounded-2xl p-6 shadow-md">
+        <p class="text-emerald-200 text-sm">مرحباً بك،</p>
+        <h2 class="text-2xl font-extrabold mt-0.5" id="member-name-title"></h2>
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 mt-5 pt-4 border-t border-emerald-600">
+          <div>
+            <p class="text-xs text-emerald-200">إجمالي رصيدك المدفوع فعلياً</p>
+            <p class="text-2xl font-extrabold mt-1" id="member-total-balance">0 د.ع</p>
+          </div>
+          <div>
+            <p class="text-xs text-emerald-200">الاشتراكات الشهرية المتراكمة</p>
+            <p class="text-xl font-bold mt-1" id="member-monthly-paid">0 د.ع</p>
+          </div>
+          <div>
+            <p class="text-xs text-emerald-200">المتبقي من القرض الحالي</p>
+            <p class="text-xl font-bold text-amber-300 mt-1" id="member-loan-remaining">0 د.ع</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-xl shadow-sm p-5 border border-gray-100">
+        <div class="flex flex-wrap justify-between items-center gap-2 mb-3">
+          <h3 class="font-bold text-gray-800">حالة الدفعة التأسيسية</h3>
+          <span id="member-init-status-badge" class="text-xs font-bold px-3 py-1 rounded-full"></span>
+        </div>
+        <div class="w-full bg-gray-200 rounded-full h-3 mb-3 overflow-hidden">
+          <div id="member-init-progress" class="bg-emerald-600 h-3 rounded-full transition-all duration-500" style="width: 0%"></div>
+        </div>
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm bg-gray-50 p-3 rounded-lg">
+          <div><span class="text-xs text-gray-500 block">المبلغ الكلي المقرر</span><strong id="member-init-total">0 د.ع</strong></div>
+          <div><span class="text-xs text-gray-500 block">المدفوع فعلياً</span><strong class="text-emerald-700" id="member-init-paid">0 د.ع</strong></div>
+          <div><span class="text-xs text-gray-500 block">المتبقي للتقسيط</span><strong class="text-amber-600" id="member-init-rem">0 د.ع</strong></div>
+          <div><span class="text-xs text-gray-500 block">قسط التأسيس الشهري</span><strong id="member-init-installment">0 د.ع</strong></div>
+        </div>
+      </div>
+
+      <div id="member-loan-card" class="bg-white rounded-xl shadow-sm p-5 border border-amber-200 hidden">
+        <h3 class="font-bold text-amber-800 mb-3">تفاصيل القرض القائم (تسديد 10% شهرياً بدون فوائد)</h3>
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm bg-amber-50 p-3 rounded-lg">
+          <div><span class="text-xs text-gray-600 block">أصل القرض</span><strong id="m-loan-principal">0 د.ع</strong></div>
+          <div><span class="text-xs text-gray-600 block">القسط الشهري (10%)</span><strong class="text-emerald-700" id="m-loan-installment">0 د.ع</strong></div>
+          <div><span class="text-xs text-gray-600 block">المسدد منه</span><strong id="m-loan-paid">0 د.ع</strong></div>
+          <div><span class="text-xs text-gray-600 block">المتبقي</span><strong class="text-red-600" id="m-loan-rem">0 د.ع</strong></div>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-xl shadow-sm overflow-hidden">
+        <div class="px-5 py-4 border-b border-gray-100">
+          <h3 class="font-bold text-gray-800">سجل حركاتك المالية ووصلات الاستلام</h3>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm text-right">
+            <thead class="bg-gray-50 text-gray-600 font-bold">
+              <tr>
+                <th class="p-3">رقم الوصل</th>
+                <th class="p-3">التاريخ</th>
+                <th class="p-3">نوع الحركة</th>
+                <th class="p-3">المبلغ</th>
+                <th class="p-3">عرض الوصل</th>
+              </tr>
+            </thead>
+            <tbody id="member-transactions-table" class="divide-y divide-gray-100"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- نافذة تدوين دفعة / قسط -->
+  <div id="modal-transaction" class="fixed inset-0 bg-black/50 hidden items-center justify-center p-4 z-40">
+    <div class="bg-white rounded-2xl max-w-md w-full p-6 space-y-4">
+      <h3 class="text-lg font-extrabold text-emerald-900">تدوين دفعة جديدة وإصدار وصل</h3>
+      <div>
+        <label class="block text-xs font-bold mb-1">اختر العضو</label>
+        <select id="tx-member" onchange="autoFillTxAmount()" class="w-full border rounded-lg p-2.5 text-sm"></select>
+      </div>
+      <div>
+        <label class="block text-xs font-bold mb-1">نوع الدفعة</label>
+        <select id="tx-type" onchange="autoFillTxAmount()" class="w-full border rounded-lg p-2.5 text-sm">
+          <option value="monthly">اشتراك شهري</option>
+          <option value="init_installment">قسط من الدفعة التأسيسية</option>
+          <option value="loan_repayment">تسديد قسط قرض (10%)</option>
+        </select>
+      </div>
+      <div>
+        <label class="block text-xs font-bold mb-1">المبلغ (د.ع)</label>
+        <input type="number" id="tx-amount" class="w-full border rounded-lg p-2.5 text-sm" />
+      </div>
+      <div>
+        <label class="block text-xs font-bold mb-1">ملاحظة (اختياري)</label>
+        <input type="text" id="tx-note" class="w-full border rounded-lg p-2.5 text-sm" />
+      </div>
+      <div class="flex justify-end gap-2 pt-2">
+        <button onclick="closeModal('modal-transaction')" class="px-4 py-2 text-sm text-gray-600 hover:bg-gray-100 rounded-lg">إلغاء</button>
+        <button onclick="submitTransaction()" class="px-4 py-2 text-sm bg-emerald-700 text-white font-bold rounded-lg hover:bg-emerald-800">حفظ وإصدار الوصل</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- نافذة تحرير قرض جديد -->
+  <div id="modal-loan" class="fixed inset-0 bg-black/50 hidden items-center justify-center p-4 z-40">
+    <div class="bg-white rounded-2xl max-w-md w-full p-6 space-y-4">
+      <h3 class="text-lg font-extrabold text-amber-800">تحرير قرض جديد (تسديد 10% شهرياً)</h3>
+      <div>
+        <label class="block text-xs font-bold mb-1">اختر العضو المستفيد</label>
+        <select id="loan-member" class="w-full border rounded-lg p-2.5 text-sm"></select>
+      </div>
+      <div>
+        <label class="block text-xs font-bold mb-1">قيمة القرض المطلوبة (د.ع)</label>
+        <input type="number" id="loan-amount" oninput="calcLoanPreview()" class="w-full border rounded-lg p-2.5 text-sm" />
+      </div>
+      <div class="bg-amber-50 p-3 rounded-lg text-sm space-y-1 border border-amber-200">
+        <p>القسط الشهري الثابت (10%): <strong id="loan-preview-installment" class="text-emerald-800">0 د.ع</strong></p>
+        <p>عدد أشهر التسديد: <strong>10 أشهر (بدون فوائد)</strong></p>
+      </div>
+      <div class="flex justify-end gap-2 pt-2">
+        <button onclick="closeModal('modal-loan')" class="px-4 py-2 text-sm text-gray-600 hover:bg-gray-100 rounded-lg">إلغاء</button>
+        <button onclick="submitLoan()" class="px-4 py-2 text-sm bg-amber-500 text-gray-900 font-bold rounded-lg hover:bg-amber-600">اعتماد وتحرير القرض</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- نافذة إضافة عضو جديد -->
+  <div id="modal-member" class="fixed inset-0 bg-black/50 hidden items-center justify-center p-4 z-40">
+    <div class="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto">
+      <h3 class="text-lg font-extrabold text-blue-900">إضافة عضو جديد وإنشاء حسابه</h3>
+      <div>
+        <label class="block text-xs font-bold mb-1">اسم العضو الكامل</label>
+        <input type="text" id="new-member-name" class="w-full border rounded-lg p-2.5 text-sm" />
+      </div>
+      <div>
+        <label class="block text-xs font-bold mb-1">البريد الإلكتروني للعضو (لتسجيل الدخول)</label>
+        <input type="email" id="new-member-email" dir="ltr" class="w-full border rounded-lg p-2.5 text-sm text-left" placeholder="member@takaful.local" />
+      </div>
+      <div>
+        <label class="block text-xs font-bold mb-1">كلمة المرور المؤقتة للعضو (6 أحرف على الأقل)</label>
+        <input type="text" id="new-member-pass" dir="ltr" class="w-full border rounded-lg p-2.5 text-sm text-left" placeholder="123456" />
+      </div>
+      <div>
+        <label class="block text-xs font-bold mb-1">إجمالي الدفعة التأسيسية المقررة (د.ع)</label>
+        <input type="number" id="new-init-total" value="500000" oninput="updateNewMemberPreview()" class="w-full border rounded-lg p-2.5 text-sm" />
+      </div>
+      <div>
+        <label class="block text-xs font-bold mb-1">طريقة دفع التأسيسية</label>
+        <select id="new-init-mode" onchange="toggleInstallmentFields()" class="w-full border rounded-lg p-2.5 text-sm">
+          <option value="cash">دفع كامل (كاش)</option>
+          <option value="installments">تقسيط الدفعة التأسيسية</option>
+        </select>
+      </div>
+      <div id="installment-fields" class="hidden space-y-3 bg-blue-50 p-3 rounded-lg border border-blue-200">
+        <div>
+          <label class="block text-xs font-bold mb-1">المبلغ المدفوع مقدماً الآن (د.ع)</label>
+          <input type="number" id="new-init-upfront" value="200000" oninput="updateNewMemberPreview()" class="w-full border rounded-lg p-2 text-sm bg-white" />
+        </div>
+        <div>
+          <label class="block text-xs font-bold mb-1">عدد أشهر تقسيط المتبقي</label>
+          <input type="number" id="new-init-months" value="3" oninput="updateNewMemberPreview()" class="w-full border rounded-lg p-2 text-sm bg-white" />
+        </div>
+        <p class="text-xs text-blue-900">القسط الشهري للتأسيس: <strong id="new-init-monthly-calc">100,000 د.ع</strong></p>
+      </div>
+      <div class="flex justify-end gap-2 pt-2">
+        <button onclick="closeModal('modal-member')" class="px-4 py-2 text-sm text-gray-600 hover:bg-gray-100 rounded-lg">إلغاء</button>
+        <button onclick="submitNewMember()" id="btn-save-member" class="px-4 py-2 text-sm bg-blue-700 text-white font-bold rounded-lg hover:bg-blue-800">إنشاء الحساب وحفظ</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- نافذة عرض الوصل الإلكتروني -->
+  <div id="modal-receipt" class="fixed inset-0 bg-black/60 hidden items-center justify-center p-4 z-50">
+    <div class="bg-white rounded-2xl max-w-md w-full p-6">
+      <div id="receipt-print-area" class="border-2 border-emerald-800 rounded-xl p-5 space-y-4 bg-white">
+        <div class="text-center border-b-2 border-dashed border-gray-300 pb-3">
+          <h4 class="font-extrabold text-lg text-emerald-900">صندوق التكافل الاجتماعي</h4>
+          <p class="text-xs text-gray-500">وصل استلام / قيد مالي إلكتروني</p>
+          <span class="inline-block mt-1 bg-emerald-100 text-emerald-900 text-xs font-bold px-3 py-0.5 rounded-full" id="rec-number"></span>
+        </div>
+        <div class="space-y-2 text-sm">
+          <div class="flex justify-between"><span class="text-gray-500">التاريخ:</span><strong id="rec-date"></strong></div>
+          <div class="flex justify-between"><span class="text-gray-500">اسم العضو:</span><strong id="rec-member"></strong></div>
+          <div class="flex justify-between"><span class="text-gray-500">نوع الحركة:</span><strong id="rec-type"></strong></div>
+          <div class="flex justify-between text-base bg-emerald-50 p-2 rounded"><span class="text-emerald-900 font-bold">المبلغ:</span><strong class="text-emerald-800" id="rec-amount"></strong></div>
+          <div class="flex justify-between"><span class="text-gray-500">ملاحظات:</span><span id="rec-note" class="text-gray-700"></span></div>
+        </div>
+        <div class="pt-3 border-t border-gray-200 flex justify-between items-center text-xs text-gray-500">
+          <span>صادر عن: أمين الصندوق</span>
+          <span class="border border-emerald-700 text-emerald-700 px-2 py-0.5 rounded font-bold">معتمد إلكترونياً ✓</span>
+        </div>
+      </div>
+      <div class="flex justify-between gap-2 mt-4 no-print">
+        <button onclick="window.print()" class="flex-1 bg-emerald-700 text-white font-bold py-2 rounded-lg text-sm hover:bg-emerald-800">طباعة / حفظ PDF</button>
+        <button onclick="closeModal('modal-receipt')" class="px-4 py-2 bg-gray-200 text-gray-800 font-bold rounded-lg text-sm hover:bg-gray-300">إغلاق</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ربط Firebase SDK -->
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+    import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged, createUserWithEmailAndPassword } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+    import { getFirestore, doc, getDoc, setDoc, updateDoc, collection, addDoc, onSnapshot, query, where, orderBy } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+    const firebaseConfig = {
+      apiKey: "AIza
